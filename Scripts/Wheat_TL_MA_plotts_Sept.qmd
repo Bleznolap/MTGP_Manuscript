@@ -1,0 +1,639 @@
+---
+title: "TL_MA-wheat"
+format: html
+editor: visual
+date: "9/16/2026"
+---
+
+## Within-population
+
+### Load
+
+```{r}
+setwd("~")
+trt <- c("BM", "MT", "GYD", "NDVI", "PH", "TKW")
+trtb <- c("BM", "MT", "GYD", "ND", "PH", "TKW")
+for(i in seq_along(trt)){
+  load(paste0("CV_",trt[i],"_91326.RData", sep=""))
+}
+
+for(i in seq_along(trtb)){
+  if(i==4){
+    load(paste0("MA_gh_",trtb[i],"_91226.RData", sep=""))
+  load(paste0("TL_gh_",trtb[i],"_91226.RData", sep=""))
+  }else{
+    load(paste0("MA_gh_",trtb[i],"_91326.RData", sep=""))
+  load(paste0("TL_gh_",trtb[i],"_91326.RData", sep=""))
+  }
+}
+
+rm(list=grep("^MA", ls(), value = T))
+rm(list=grep("^TL", ls(), value = T))
+```
+
+```{r}
+jj <- c(1,2,3)
+tt <- c("AYT-O", "AYT-S", "PYT-S")
+dff <- list()
+dff2 <- list()
+dff3 <- list()
+
+df_all <- list()
+for(j in seq_along(trt)){
+  for(i in seq_along(tt)){
+    grp <- grep(paste0("^mod_", trt[[j]],"_cv",jj[i], sep=""), ls(), value = T)
+    dff[[i]] <- get(grp)[[1]][,1,drop=F] %>% 
+      as.data.frame() %>% 
+      dplyr::mutate(method = rep("within-GBLUP",5), germplasm=rep(tt[i], 5), 
+                    Trt= rep(trtb[j],5))
+    dff2[[i]] <- get(grp)[[2]][,1,drop=F] %>% 
+      as.data.frame() %>% 
+      dplyr::mutate(method = rep("TL-GBLUP",5), germplasm=rep(tt[i], 5), 
+                    Trt= rep(trtb[j], 5))
+    dff3[[i]] <- get(grp)[[4]][,1,drop=F] %>% 
+      as.data.frame() %>% 
+      dplyr::mutate(method = rep("MA-GBLUP",5), germplasm=rep(tt[i], 5), 
+                    Trt= rep(trtb[j], 5))
+  }
+  
+  grp2 <- grep(paste0("^mod_", trt[[j]],"_cplt", sep=""), ls(), value = T)
+  dff4 <- get(grp2)[,1,drop=F] %>% 
+    as.data.frame() %>% 
+    dplyr::mutate(method = rep("combined-GBLUP",5), germplasm=rep("All", 5), 
+                  Trt= rep(trtb[j], 5))
+  df_all[[j]] <- dplyr::bind_rows(rbindlist(dff), rbindlist(dff2), rbindlist(dff3), dff4) %>% 
+    as.data.frame()
+}
+```
+
+```{r}
+sapply(df_all, dim)
+df_all_CV <- rbindlist(df_all) %>% as.data.frame()
+df_all_CV2 <- df_all_CV %>% mutate(method = case_when(method == "Within-GBLUP" ~ "within-GBLUP", method == "Combined-GBLUP" ~ "combined-GBLUP", .default = method), germplasm=germplasm, Trt = case_when(Trt == "ND" ~ "NDVI", .default = Trt))
+table(df_all_CV2$Trt)
+```
+
+```{r}
+
+df_trt_CV <- df_all_CV2 |> 
+  group_by(Trt, germplasm,method) %>% 
+  summarise(mean=mean(acc), se=sd(acc)/sqrt(length(acc))) %>% 
+  ungroup() 
+
+flt_BM <- df_trt_CV %>% filter(Trt=="BM")
+flt_GYD <- df_trt_CV %>% filter(Trt=="GYD")
+flt_MT <- df_trt_CV %>% filter(Trt=="MT")
+flt_NDVI <- df_trt_CV %>% filter(Trt=="NDVI")
+flt_PH <- df_trt_CV %>% filter(Trt=="PH")
+flt_TKW <- df_trt_CV %>% filter(Trt=="TKW")
+
+lst_tr <- list(flt_BM, flt_GYD, flt_MT, flt_NDVI, flt_PH, flt_TKW)
+
+trt_nm <- names(table(df_trt_CV$Trt)) 
+```
+
+### Plot Function
+
+#### Within-population_Plot
+
+```{r}
+## Script for plot by trait
+plt_funct <- function(trait, trt_nm){
+lst_plt <- list()
+for(i in seq_along(lst_tr)){
+    if(trt_nm[[i]]%in%c("BM", "NDVI")){ #Traits having y axis title
+        plt <- ggplot(trait[[i]], aes(fill=factor(method, levels=c("combined-GBLUP","within-GBLUP", "TL-GBLUP","MA-GBLUP")),mean, x=factor(method, levels=c("combined-GBLUP","within-GBLUP", "TL-GBLUP","MA-GBLUP"))))+
+            geom_col(position = position_dodge(.9), width=1)+
+            geom_errorbar(aes(ymin = mean-se, ymax = mean+se),width=0.2,
+                          position = position_dodge(.9), linewidth = 0.1 )+
+            facet_grid(.~factor(germplasm, levels=c("All","AYT-O", "AYT-S", "PYT-S")),scales="free_x", space = 'free_x', switch = 'x')+
+            xlab("Germplasm")+
+            ylab("Prediction Accuracy")+
+            theme(legend.position = "botttom", text=element_text(size=8), legend.key.size = unit(0.2, "cm"), panel.spacing.x = unit(0, "mm"), strip.background = element_blank(),axis.text.x = element_blank(), axis.ticks.x = element_blank(), plot.title = element_text(hjust=0.5))+
+            guides(fill=guide_legend(nrow = 1,title = "Method"))+ggtitle(trt_nm[[i]])+scale_fill_manual(values = c("#F0E442","#E69F00", "#56B4E9","#009E73"))+geom_text(aes(label=round(mean,3)), size=1, vjust=0, y=0.02, angle=90)
+    }else{ #Traits w/o y axis title
+        plt <- ggplot(trait[[i]], aes(fill=factor(method, levels=c("combined-GBLUP","within-GBLUP", "TL-GBLUP","MA-GBLUP")),mean, x=factor(method, levels=c("combined-GBLUP","within-GBLUP", "TL-GBLUP","MA-GBLUP"))))+
+            geom_col(position = position_dodge(.9), width=1)+
+            geom_errorbar(aes(ymin = mean-se, ymax = mean+se),width=0.2,
+                          position = position_dodge(.9), linewidth = 0.1 )+
+            facet_grid(.~factor(germplasm, levels=c("All","AYT-O", "AYT-S", "PYT-S")),scales="free_x", space = 'free_x', switch = 'x')+
+    xlab("Germplasm")+
+    ylab("Prediction Accuracy")+
+    theme(legend.position = "bottom", text=element_text(size=8), legend.key.size = unit(0.2, "cm"), panel.spacing.x = unit(0, "mm"), strip.background = element_blank(),axis.text.x = element_blank(), axis.ticks.x = element_blank(), axis.title.y = element_blank(), plot.title = element_text(hjust=0.5))+
+    guides(fill=guide_legend(nrow = 1,title = "Method"))+ggtitle(trt_nm[[i]])+scale_fill_manual(values = c("#F0E442","#E69F00", "#56B4E9","#009E73"))+geom_text(aes(label=round(mean,3)), size=1, vjust=0, y=0.02, angle=90)
+    }
+    if(trt_nm[[i]]%in%c("PH", "TKW")){ #Traits having x axis title and text
+        plt <- plt
+    }else{ #Traits w/o x axis title and text
+        plt <- plt+theme(axis.title.x = element_blank(), strip.text.x = element_blank())
+    }
+lst_plt[[i]] <- assign(paste("lst_plt_", i, sep=""), plt)
+
+}
+return(lst_plt)
+}
+
+## Plotting area layout
+layout <- c(
+    area(1,1,1,1),
+    area(1,2,1,2),
+    area(1,3,1,3),
+    area(2,1,2,1),
+    area(2,2,2,2),
+    area(2,3,2,3),
+    area(3, 1, 3, 1)
+)
+
+## To visualize layout
+#plot(layout)
+
+CV_plt <- plt_funct(lst_tr, trt_nm)
+```
+
+#### Averaged across traits
+
+```{r}
+df_avg <- df_all_CV2 |> 
+  group_by(germplasm,method) %>% 
+  summarise(mean=mean(acc), se=sd(acc)/sqrt(length(acc))) %>% 
+  ungroup()
+
+avg_plt <- ggplot(df_avg, aes(fill=factor(method, levels=c("combined-GBLUP","within-GBLUP", "TL-GBLUP","MA-GBLUP")),mean, x=factor(method, levels=c("combined-GBLUP","within-GBLUP", "TL-GBLUP","MA-GBLUP"))))+
+    geom_col(position = position_dodge(.9), width=1)+
+    geom_errorbar(aes(ymin = mean-se, ymax = mean+se),width=0.2,
+                  position = position_dodge(.9), linewidth = 0.1 )+
+    facet_grid(.~factor(germplasm, levels=c("All","AYT-O", "AYT-S", "PYT-S")),scales="free_x", space = 'free_x', switch = 'x')+
+    xlab("Germplasm")+
+    ylab("Prediction Accuracy")+
+    theme(legend.position = "bottom", text=element_text(size=8), legend.key.size = unit(0.2, "cm"), panel.spacing.x = unit(0, "mm"), strip.background = element_blank(),axis.text.x = element_blank(), axis.ticks.x = element_blank(), plot.title = element_text(hjust=0.5))+
+    guides(fill=guide_legend(nrow = 1,title = "Method"))+ggtitle("Average")+scale_fill_manual(values = c("#F0E442","#E69F00", "#56B4E9","#009E73"))+geom_text(aes(label=round(mean,3)), size=1, vjust=0, y=0.02, angle=90)
+```
+
+#### Within-population plot output
+
+```{r}
+#png("Plot_CV_wheat_91626.png", res=350, height=5, width=8, units="in")
+png("Plot_CV_wheat_91626_text.png", res=350, height=5, width=8, units="in")
+CV_plt[[1]]+CV_plt[[2]]+CV_plt[[3]]+CV_plt[[4]]+free(CV_plt[[5]], type = "space", side = "b")+free(CV_plt[[6]], type = "space", side = "b")+avg_plt+plot_layout(guides = "collect", axis_titles = 'collect', design = layout)&theme(legend.position="bottom")
+dev.off()
+```
+
+```{r}
+```
+
+## Across-population validation
+
+### Load
+
+```{r}
+for(i in seq_along(trtb)){
+  if(i==4){
+    load(paste0("MA_gh_",trtb[i],"_91226.RData", sep=""))
+    load(paste0("TL_gh_",trtb[i],"_91226.RData", sep=""))
+  }else{
+    load(paste0("MA_gh_",trtb[i],"_91326.RData", sep=""))
+    load(paste0("TL_gh_",trtb[i],"_91326.RData", sep=""))
+  }
+}
+
+#rm(list=grep("^MA", ls(), value = T))
+#rm(list=grep("^TL", ls(), value = T))
+
+## Makes changes for conformity
+TL_gh1_BM <- TL_gh1
+TL_gh2_BM <- TL_gh2
+TL_gh3_BM <- TL_gh3
+
+MA_gh1_BM <- MA_gh1
+MA_gh2_BM <- MA_gh2
+MA_gh3_BM <- MA_gh3
+
+## Combined
+load("modCV_All_trait_91426.RData")
+```
+
+```{r}
+
+trtc <- c("BM", "MT", "GD", "ND", "PH", "TKW")
+dfh <- list()
+dfh2 <- list()
+dfh3 <- list()
+df_all2 <- list()
+for(j in seq_along(trtb)){
+  for(i in seq_along(tt)){
+    grp <- base::grep(paste0("^TL_gh",jj[i],"_", trtc[j], sep=""), ls(), value = T)
+    grp2 <- grep(paste0("^MA_gh",jj[i],"_", trtc[j], sep=""), ls(), value = T)
+    dfh[[i]] <- base::get(grp)[[3]][,1,drop=F] %>% 
+      base::as.data.frame() %>% 
+      dplyr::mutate(method = rep("TL-GBLUP",2), germplasm=rep(tt[i], 2), 
+                    Trt= rep(trt[j], 2))
+    dfh2[[i]] <- base::get(grp2)[["acc2"]] %>% 
+      base::as.data.frame() %>% 
+      base::`colnames<-`(c("acc")) %>% 
+      dplyr::mutate(method = "MA-GBLUP", germplasm=tt[i], Trt= trt[j])
+  }
+  
+  grp3 <- grep(paste0("^CV_", trtb[[j]], sep=""), ls(), value = T)
+  dfh3 <- base::get(grp3)[,1,drop=F] %>% 
+    unname() %>% 
+    base::`colnames<-`(c("acc")) %>%
+    base::as.data.frame() %>% 
+    dplyr::mutate(method = rep("combined-GBLUP",3),
+                  germplasm=c("AYT-O","AYT-S","PYT-S"), 
+                  Trt= rep(trt[j], 3))
+  df_all2[[j]] <- dplyr::bind_rows(rbindlist(dfh), rbindlist(dfh2), dfh3) %>% 
+    as.data.frame()
+}
+
+sapply(df_all2, dim)
+df_allh <- rbindlist(df_all2) %>% as.data.frame()
+```
+
+### Across-population_Plot
+
+```{r}
+## Script for plot by trait
+plt_funct2 <- function(trait, trt_nm){
+lst_plt <- list()
+for(i in seq_along(lst_tr)){
+    if(i%in%c(1,4)){ #Traits having y axis title
+        plt <- ggplot(trait[[i]], aes(fill=factor(method, levels=c("combined-GBLUP", "TL-GBLUP","MA-GBLUP")),mean, x=factor(method, levels=c("combined-GBLUP", "TL-GBLUP","MA-GBLUP"))))+
+            geom_col(position = position_dodge(.9), width=1)+
+            geom_errorbar(aes(ymin = mean-se, ymax = mean+se),width=0.2,
+                          position = position_dodge(.9), linewidth = 0.1 )+
+            facet_grid(.~factor(germplasm, levels=c("AYT-O", "AYT-S", "PYT-S")),scales="free_x", space = 'free_x', switch = 'x')+
+            xlab("Germplasm")+
+            ylab("Prediction Accuracy")+
+            theme(legend.position = "botttom", text=element_text(size=8), legend.key.size = unit(0.2, "cm"), panel.spacing.x = unit(0, "mm"), strip.background = element_blank(),axis.text.x = element_blank(), axis.ticks.x = element_blank(), plot.title = element_text(hjust=0.5))+scale_fill_manual(values = c("#F0E442", "#56B4E9","#009E73"))+
+            guides(fill=guide_legend(nrow = 1,title = "Method"))+ggtitle(trt_nm[[i]])+geom_text(aes(label=round(mean,3)), size=1, vjust=0, y=0.02, angle=90)
+    }else{ #Traits w/o y axis title
+        plt <- ggplot(trait[[i]], aes(fill=factor(method, levels=c("combined-GBLUP", "TL-GBLUP","MA-GBLUP")),mean, x=factor(method, levels=c("combined-GBLUP", "TL-GBLUP","MA-GBLUP"))))+
+            geom_col(position = position_dodge(.9), width=1)+
+            geom_errorbar(aes(ymin = mean-se, ymax = mean+se),width=0.2,
+                          position = position_dodge(.9), linewidth = 0.1 )+
+            facet_grid(.~factor(germplasm, levels=c("AYT-O", "AYT-S", "PYT-S")),scales="free_x", space = 'free_x', switch = 'x')+
+    xlab("Germplasm")+
+    ylab("Prediction Accuracy")+
+    theme(legend.position = "bottom", text=element_text(size=8), legend.key.size = unit(0.2, "cm"), panel.spacing.x = unit(0, "mm"), strip.background = element_blank(),axis.text.x = element_blank(), axis.ticks.x = element_blank(), axis.title.y = element_blank(), plot.title = element_text(hjust=0.5))+scale_fill_manual(values = c("#F0E442", "#56B4E9","#009E73"))+
+    guides(fill=guide_legend(nrow = 1,title = "Method"))+ggtitle(trt_nm[[i]])+geom_text(aes(label=round(mean,3)), size=1, vjust=0, y=0.02, angle=90)
+    }
+    if(trt_nm[[i]]%in%c("PH", "TKW")){ #Traits having x axis title and text
+        plt <- plt
+    }else{ #Traits w/o x axis title and text
+        plt <- plt+theme(axis.title.x = element_blank(), strip.text.x = element_blank())
+    }
+lst_plt[[i]] <- assign(paste("lst_plt_", i, sep=""), plt)
+
+}
+return(lst_plt)
+}
+
+## Plotting area layout
+layout <- c(
+    area(1,1,1,1),
+    area(1,2,1,2),
+    area(1,3,1,3),
+    area(2,1,2,1),
+    area(2,2,2,2),
+    area(2,3,2,3),
+    area(3, 1, 3, 1)
+)
+
+## To visualize layout
+#plot(layout)
+
+
+```
+
+#### Prediction accuracy
+
+```{r}
+df_hd_acc <- df_allh |>
+  group_by(Trt, germplasm, method) |> 
+  summarise(mean=mean(acc), se = sd(acc)/sqrt(length(acc))) |> 
+  ungroup()
+
+flt_BM2 <- df_hd_acc %>% filter(Trt=="BM")
+flt_GYD2 <- df_hd_acc %>% filter(Trt=="GYD")
+flt_MT2 <- df_hd_acc %>% filter(Trt=="MT")
+flt_NDVI2 <- df_hd_acc %>% filter(Trt=="NDVI")
+flt_PH2 <- df_hd_acc %>% filter(Trt=="PH")
+flt_TKW2 <- df_hd_acc %>% filter(Trt=="TKW")
+lst_tr2 <- list(flt_BM2, flt_GYD2, flt_MT2, flt_NDVI2, flt_PH2, flt_TKW2)
+
+trt_nm2 <- unique(df_hd_acc$Trt)
+
+HO_plt <- plt_funct2(lst_tr2, trt_nm2)
+# HO_plt[[1]]+HO_plt[[2]]+HO_plt[[3]]+HO_plt[[4]]+HO_plt[[5]]+free(HO_plt[[6]], type = "space", side = "b")+plot_layout(guides = "collect", design = layout)&theme(legend.position="bottom")
+```
+
+#### Averaged PA across the seven traits
+
+```{r}
+df_hd_avg <- df_allh |> 
+  group_by(germplasm,method) |>  
+  summarise(mean=round(mean(acc),2), se=round(sd(acc)/sqrt(length(acc)),2))
+
+avg_plt2 <- ggplot(df_hd_avg, aes(fill=factor(method, levels=c("combined-GBLUP", "TL-GBLUP","MA-GBLUP")),mean, x=factor(method, levels=c("combined-GBLUP", "TL-GBLUP","MA-GBLUP"))))+
+    geom_col(position = position_dodge(.9), width=1)+
+    geom_errorbar(aes(ymin = mean-se, ymax = mean+se),width=0.2,
+                  position = position_dodge(.9), linewidth = 0.1 )+
+    facet_grid(.~factor(germplasm, levels=c("AYT-O", "AYT-S", "PYT-S")),scales="free_x", space = 'free_x', switch = 'x')+
+    xlab("Germplasm")+
+    ylab("Prediction Accuracy")+
+    theme(legend.position = "bottom", text=element_text(size=8), legend.key.size = unit(0.2, "cm"), panel.spacing.x = unit(0, "mm"), strip.background = element_blank(),axis.text.x = element_blank(), axis.ticks.x = element_blank(), plot.title = element_text(hjust=0.5))+scale_fill_manual(values = c("#F0E442", "#56B4E9","#009E73"))+
+    guides(fill=guide_legend(nrow = 1,title = "Method"),x=guide_axis(n.dodge = 3))+ggtitle("Average")+geom_text(aes(label=round(mean,3)), size=1, vjust=0, y=0.02, angle=90)
+```
+
+#### Across-population plot output
+
+```{r}
+#png("Plot_HO_wheat_91626.png", res=350, height=5, width=8, units="in")
+png("Plot_HO_wheat_91626_text.png", res=350, height=5, width=8, units="in")
+HO_plt[[1]]+HO_plt[[2]]+HO_plt[[3]]+HO_plt[[4]]+free(HO_plt[[5]], type = "space", side = "b")+free(HO_plt[[6]], type = "space", side = "b")+avg_plt2+plot_layout(guides = "collect", design = layout, axis_titles = 'collect')&theme(legend.position="bottom")
+dev.off()
+```
+
+```{r}
+```
+
+## Analysis for each TL target based on Holdout validation
+
+```{r}
+
+df_all_TL <- df_allh %>% filter(!method%in%c("MA-GBLUP", "combined-GBLUP")) %>% dplyr::mutate(rep=rep(1:2, times=18)) %>% dplyr::mutate(target=rep(c("AYT-S","PYT-S", "AYT-O","PYT-S","AYT-O","AYT-S"), times=6))
+
+plt_funct_TL <- function(trait, trt_nm){
+    lst_plt <- list()
+    for(i in seq_along(lst_tr2)){
+        if(i%in%c(1,4)){ #Traits having y axis title
+            plt <- ggplot(trait[[i]], aes(fill=factor(target, levels=c("AYT-O", "AYT-S", "PYT-S")),acc, x=factor(target, levels=c("AYT-O", "AYT-S", "PYT-S"))))+
+                geom_col(position = position_dodge(.9), width=1)+
+                facet_grid(.~factor(germplasm, levels=c("AYT-O", "AYT-S", "PYT-S")),scales="free_x", space = 'free_x', switch = 'x')+
+                xlab("Germplasm")+
+                ylab("Prediction Accuracy")+
+                theme(legend.position = "botttom", text=element_text(size=8), legend.key.size = unit(0.2, "cm"), panel.spacing.x = unit(0, "mm"), strip.background = element_blank(),axis.text.x = element_blank(), axis.ticks.x = element_blank(), plot.title = element_text(hjust=0.5))+scale_fill_manual(values = c("#E69F00", "#56B4E9","#009E73"))+
+                guides(fill=guide_legend(nrow = 1,title = "Target"))+ggtitle(trt_nm[[i]])+geom_text(aes(label=round(acc,3)), size=1, vjust=0, y=0.02, angle=90)
+        }else{ #Traits w/o y axis title
+            plt <- ggplot(trait[[i]], aes(fill=factor(target, levels=c("AYT-O", "AYT-S", "PYT-S")),acc, x=factor(target, levels=c("AYT-O", "AYT-S", "PYT-S"))))+
+                geom_col(position = position_dodge(.9), width=1)+
+                facet_grid(.~factor(germplasm, levels=c("AYT-O", "AYT-S", "PYT-S")),scales="free_x", space = 'free_x', switch = 'x')+
+                xlab("Germplasm")+
+                ylab("Prediction Accuracy")+
+                theme(legend.position = "bottom", text=element_text(size=8), legend.key.size = unit(0.2, "cm"), panel.spacing.x = unit(0, "mm"), strip.background = element_blank(),axis.text.x = element_blank(), axis.ticks.x = element_blank(), axis.title.y = element_blank(), plot.title = element_text(hjust=0.5))+scale_fill_manual(values = c("#E69F00", "#56B4E9","#009E73"))+
+                guides(fill=guide_legend(nrow = 1,title = "Target"))+ggtitle(trt_nm[[i]])+geom_text(aes(label=round(acc,3)), size=1, vjust=0, y=0.02, angle=90)
+        }
+        if(trt_nm[[i]]%in%c("PH", "TKW")){ #Traits having x axis title and text
+            plt <- plt
+        }else{ #Traits w/o x axis title and text
+            plt <- plt+theme(axis.title.x = element_blank(), strip.text.x = element_blank())
+        }
+        lst_plt[[i]] <- assign(paste("lst_plt_", i, sep=""), plt)
+        
+    }
+    return(lst_plt)
+}
+
+layout <- c(
+    area(1,1,1,1),
+    area(1,2,1,2),
+    area(1,3,1,3),
+    area(2,1,2,1),
+    area(2,2,2,2),
+    area(2,3,2,3),
+    area(3, 1, 3, 1)
+)
+
+flt_BM2 <- df_all_TL %>% filter(Trt=="BM")
+flt_GYD2 <- df_all_TL %>% filter(Trt=="GYD")
+flt_MT2 <- df_all_TL %>% filter(Trt=="MT")
+flt_NDVI2 <- df_all_TL %>% filter(Trt=="NDVI")
+flt_PH2 <- df_all_TL %>% filter(Trt=="PH")
+flt_TKW2 <- df_all_TL %>% filter(Trt=="TKW")
+lst_tr2 <- list(flt_BM2, flt_GYD2, flt_MT2, flt_NDVI2, flt_PH2, flt_TKW2)
+
+trt_nm2 <- unique(df_all_TL$Trt)
+
+HO_plt_TL <- plt_funct_TL(lst_tr2, trt_nm2)
+
+df_hd_avg_TL <- df_all_TL |> 
+    group_by(germplasm,target) |>  
+    summarise(mean=round(mean(acc),2), se=round(sd(acc)/sqrt(length(acc)),2))
+
+avg_plt_TL <- ggplot(df_hd_avg_TL, aes(fill=factor(target, levels=c("AYT-O", "AYT-S", "PYT-S")),mean, x=factor(target, levels=c("AYT-O", "AYT-S", "PYT-S"))))+
+    geom_col(position = position_dodge(.9), width=1)+
+    facet_grid(.~factor(germplasm, levels=c("AYT-O", "AYT-S", "PYT-S")),scales="free_x", space = 'free_x', switch = 'x')+
+    xlab("Germplasm")+
+    ylab("Prediction Accuracy")+
+    theme(legend.position = "bottom", text=element_text(size=8), legend.key.size = unit(0.2, "cm"), panel.spacing.x = unit(0, "mm"), strip.background = element_blank(),axis.text.x = element_blank(), axis.ticks.x = element_blank(), plot.title = element_text(hjust=0.5))+scale_fill_manual(values = c("#E69F00", "#56B4E9","#009E73"))+ # for color see plot(ggthemes::colourblind_pal())
+    guides(fill=guide_legend(nrow = 1,title = "Target"),x=guide_axis(n.dodge = 3))+ggtitle("Average")+geom_text(aes(label=round(mean,3)), size=1, vjust=0, y=0.02, angle=90)
+
+
+
+```
+
+
+```{r}
+#png("Plot_HO_wheat_91626_target.png", res=350, height=5, width=8, units="in")
+png("Plot_HO_wheat_91626_target_text.png", res=350, height=5, width=8, units="in")
+HO_plt_TL[[1]]+HO_plt_TL[[2]]+HO_plt_TL[[3]]+HO_plt_TL[[4]]+free(HO_plt_TL[[5]], type = "space", side = "b")+free(HO_plt_TL[[6]], type = "space", side = "b")+avg_plt_TL+plot_layout(guides = "collect", design = layout, axis_titles = 'collect')&theme(legend.position="bottom")
+dev.off()
+```
+
+
+```{r}
+```
+
+## Explanatory analysis
+
+### 9/24/2026
+
+#### Within-population
+
+```{r}
+
+wheat_train <- read_excel("/work/ABG/blessing/Wheat/Jun'26/Wheat_Dataset_Training.xlsx",sheet = 1) 
+wheat_h2 <- read_excel("/work/ABG/blessing/Wheat/Jun'26/Wheat_Dataset_Training.xlsx",sheet = 2)
+
+
+trtT <- function(fd){
+    tT <- numeric()
+    for(i in seq_along(fd)){
+        tT[i] <- sum(sapply(fd, length)[-i] %>% as.numeric())
+    }
+    return(tT)
+}
+
+## Testing the validation as predictors FOR MA-GBLUP and TL-GBLUP
+fd_trt <- rbind(data.frame(fold = rep(1:5, times=3), 
+                             Valid = c(sapply(mod_BM_cv1$fld, length) %>% as.numeric(),
+                                       sapply(mod_BM_cv2$fld, length) %>% as.numeric(), 
+                                       sapply(mod_BM_cv3$fld, length) %>% as.numeric()), 
+                             trtT = c(trtT(mod_BM_cv1$fld), trtT(mod_BM_cv2$fld),
+                                      trtT(mod_BM_cv3$fld)),
+                             germplasm = rep(c("AYT-O", "AYT-S", "PYT-S"), each=5),
+                             Trt=rep("BM", times=15)),
+                  data.frame(fold = rep(1:5, times=3), 
+                             Valid = c(sapply(mod_MT_cv1$fld, length) %>% as.numeric(), 
+                                       sapply(mod_MT_cv2$fld, length) %>% as.numeric(), 
+                                       sapply(mod_MT_cv3$fld, length) %>% as.numeric()),
+                             trtT = c(trtT(mod_MT_cv1$fld), trtT(mod_MT_cv2$fld),
+                                      trtT(mod_MT_cv3$fld)),
+                             germplasm = rep(c("AYT-O", "AYT-S", "PYT-S"), each=5),
+                             Trt=rep("MT", times=15)),
+                  data.frame(fold = rep(1:5, times=3), 
+                             Valid = c(sapply(mod_GYD_cv1$fld, length) %>% as.numeric(), 
+                                       sapply(mod_GYD_cv2$fld, length) %>% as.numeric(), 
+                                       sapply(mod_GYD_cv3$fld, length) %>% as.numeric()),
+                             trtT = c(trtT(mod_GYD_cv1$fld), trtT(mod_GYD_cv2$fld),
+                                      trtT(mod_GYD_cv3$fld)),
+                             germplasm = rep(c("AYT-O", "AYT-S", "PYT-S"), each=5),
+                             Trt=rep("GYD", times=15)),
+                  data.frame(fold = rep(1:5, times=3), 
+                             Valid = c(sapply(mod_NDVI_cv1$fld, length) %>% as.numeric(), 
+                                       sapply(mod_NDVI_cv2$fld, length) %>% as.numeric(), 
+                                       sapply(mod_NDVI_cv3$fld, length) %>% as.numeric()),
+                             trtT = c(trtT(mod_NDVI_cv1$fld), trtT(mod_NDVI_cv2$fld),
+                                      trtT(mod_NDVI_cv3$fld)),
+                             germplasm = rep(c("AYT-O", "AYT-S", "PYT-S"), each=5), 
+                             Trt=rep("NDVI", times=15)),
+                  data.frame(fold = rep(1:5, times=3), 
+                             Valid = c(sapply(mod_PH_cv1$fld, length) %>% as.numeric(), 
+                                       sapply(mod_PH_cv2$fld, length) %>% as.numeric(), 
+                                       sapply(mod_PH_cv3$fld, length) %>% as.numeric()), 
+                             trtT = c(trtT(mod_PH_cv1$fld), trtT(mod_PH_cv2$fld),
+                                      trtT(mod_PH_cv3$fld)),
+                             germplasm = rep(c("AYT-O", "AYT-S", "PYT-S"), each=5), 
+                             Trt=rep("PH", times=15)),
+                  data.frame(fold = rep(1:5, times=3), 
+                             Valid = c(sapply(mod_TKW_cv1$fld, length) %>% as.numeric(), 
+                                       sapply(mod_TKW_cv2$fld, length) %>% as.numeric(), 
+                                       sapply(mod_TKW_cv3$fld, length) %>% as.numeric()),
+                             trtT = c(trtT(mod_TKW_cv1$fld), trtT(mod_TKW_cv2$fld),
+                                      trtT(mod_TKW_cv3$fld)),
+                             germplasm = rep(c("AYT-O", "AYT-S", "PYT-S"), each=5), 
+                             Trt=rep("TKW", times=15))
+) %>% dplyr::mutate(fold=as.factor(fold))
+
+fd_trt2 <- inner_join(fd_trt, wheat_train , by = c("Trt", "germplasm"))%>% dplyr::mutate(Trn_pop = Training+trtT) %>% dplyr::select(-c(3,6)) #Add ref pop size
+
+## Combined-GBLUP
+
+### Folds
+for(i in seq_along(trtb)){ #See trtb in Chunk 1, line 15 
+    if(trtb[i]=="ND"){
+        load(paste0("~/fld_",trtb[i],"_cmplt_91226.RData", sep=""))
+        assign(paste("flds_", trtb[i], sep=""), flds)
+    }else{
+        load(paste0("~/fld_",trtb[i],"_cmplt_91326.RData", sep=""))
+        assign(paste("flds_", trtb[i], sep=""), flds)
+    }
+    
+}
+
+fd_trt_CV <- rbind(data.frame(fold = rep(1:5), 
+                              Valid = c(sapply(flds_BM, length) %>% as.numeric()), 
+                              Trn_pop = c(trtT(flds_BM)),
+                              germplasm = rep("All", each=5),
+                              Trt=rep("BM", times=5)),
+                   data.frame(fold = rep(1:5), 
+                              Valid = c(sapply(flds_MT, length) %>% as.numeric()), 
+                              Trn_pop = c(trtT(flds_MT)),
+                              germplasm = rep("All", each=5),
+                              Trt=rep("MT", times=5)),
+                   data.frame(fold = rep(1:5), 
+                              Valid = c(sapply(flds_GYD, length) %>% as.numeric()), 
+                              Trn_pop = c(trtT(flds_GYD)),
+                              germplasm = rep("All", each=5),
+                              Trt=rep("GYD", times=5)),
+                   data.frame(fold = rep(1:5), 
+                              Valid = c(sapply(flds_ND, length) %>% as.numeric()), 
+                              Trn_pop = c(trtT(flds_ND)),
+                              germplasm = rep("All", each=5),
+                              Trt=rep("NDVI", times=5)),
+                   data.frame(fold = rep(1:5), 
+                              Valid = c(sapply(flds_PH, length) %>% as.numeric()), 
+                              Trn_pop = c(trtT(flds_PH)),
+                              germplasm = rep("All", each=5),
+                              Trt=rep("PH", times=5)),
+                   data.frame(fold = rep(1:5), 
+                              Valid = c(sapply(flds_TKW, length) %>% as.numeric()), 
+                              Trn_pop = c(trtT(flds_TKW)),
+                              germplasm = rep("All", each=5),
+                              Trt=rep("TKW", times=5))
+) %>% dplyr::mutate(fold=as.factor(fold))
+
+## Combine outputs
+fd_All <- rbind(fd_trt2, fd_trt_CV)
+fd_All2 <- inner_join(fd_All, wheat_h2 , by = c("Trt")) #Add h2
+df_all_testW <- df_all_CV2 %>% filter(!method%in%c("within-GBLUP")) %>% dplyr::mutate(fold = as.factor(rep(1:5, times= 42)), germplasm = as.factor(germplasm))
+
+df_exp_CV <- inner_join(df_all_testW, fd_All2, by = c("Trt", "germplasm", "fold"))
+
+save(df_exp_CV, file = "~/Explanatory_data_CV_92526.RData")
+```
+
+### ANOVA
+
+```{r}
+load("~/Explanatory_data_CV_92526.RData")
+lmm_test_CV <- lmerTest::lmer(acc~h2+Trn_pop+h2*Trn_pop+(1|fold), data = df_exp_CV)
+lmm_test_CV2 <- lmerTest::lmer(acc~h2+Trn_pop+method+h2*Trn_pop*method+(1|fold), data = df_exp_CV)
+
+anova(lmm_test_CV, ddf="Kenward-Roger", type=3) #Only h2 (F1,202=25.657, p= <0.001) and h2:training (F1,202=5.993, p= 0.015) are signif while training is not
+anova(lmm_test_CV2, ddf="Kenward-Roger", type=3) #No signif
+
+mod_fit <- flextable(anova(lmm_test_CV2, lmm_test_CV)%>% format(.,format = "e", digit=5)) #ChiSq8=37.131, p= <0.01
+
+emmip(lmm_test_CV2, Trn_pop~h2|method,at=list(h2=c(0.1, 0.23, 0.25, 0.68, 0.71, 0.81),Trn_pop = c(8141, 9445, 10219)))
+
+df_em <- flextable(summary(emmeans(lmm_test_CV2, ~h2|Trn_pop|method,at=list(h2=c(0.1, 0.23, 0.25, 0.68, 0.71, 0.81),Trn_pop = c(8141, 9445, 10219))),infer=T)%>% filter(!(Trn_pop%in%c(9445,10219) & method=="combined-GBLUP")) %>% as.data.frame()%>% format(.,format = "e", digit=5))
+
+save_as_docx("Anova_full" = flextable(anova(lmm_test_CV2, ddf="Kenward-Roger", type=3)  %>% dplyr::mutate(Var=c("h2", "Trn_pop","method", "h2:Trn_pop", "h2:method", "Trn_pop:method", "h2:Trn_pop:method")) %>% dplyr::relocate(Var,.before = `Sum Sq`)%>% format(.,format = "e", digit=5)),"Anova_red" = flextable(anova(lmm_test_CV, ddf="Kenward-Roger", type=3) %>% dplyr::mutate(Var=c("h2", "Trn_pop", "h2:Trn_pop")) %>% dplyr::relocate(Var,.before = `Sum Sq`)%>% format(.,format = "e", digit=5)), "Model_fit" = footnote(mod_fit, i = 1,j = 1,value = as_paragraph("ChiSq8=37.131, p= <0.01"), ref_symbols = "a", part = "header"), "Estimates" = footnote(df_em, i = 1,j = 1,value = as_paragraph("Results for combined-GBLUP is based on only the available average to avoid extrapolations"), ref_symbols = "a", part = "header"), path="~/Wheat_LMM_Emmeans_test_CV_92826.docx")
+
+
+###################
+
+lmm_CV2 <- lmerTest::lmer(acc~h2+Trn_pop+method+(1|fold), data = df_exp_CV)
+pairs(emmeans(lmm_CV2, ~method))
+
+df_emms <- flextable(summary(emmeans(lmm_CV2, ~h2|Trn_pop|method,at=list(h2=c(0.1, 0.23, 0.25, 0.68, 0.71, 0.81),Trn_pop = c(8141, 9445, 10219))),infer=T)%>% filter(!(Trn_pop%in%c(9445,10219) & method=="combined-GBLUP")) %>% as.data.frame()%>% format(.,format = "e", digit=5))
+
+save_as_docx("Anova" = flextable(anova(lmm_CV2, ddf="Kenward-Roger", type=3)  %>% dplyr::mutate(Var=c("h2", "Trn_pop","method")) %>% dplyr::relocate(Var,.before = `Sum Sq`)%>% format(.,format = "e", digit=3)),"Pairwise" = flextable(pairs(emmeans(lmm_CV2, ~method))%>% as.data.frame() %>% format(.,format = "e", digit=4)), "Estimates" = footnote(df_emms, i = 1,j = 1,value = as_paragraph("Results for combined-GBLUP is based on only the available average to avoid extrapolations"), ref_symbols = "a", part = "header"), path="~/Wheat_LMM_Emmeans_test_CV_2_92826.docx")
+
+```
+
+## 9/25/2026
+
+### Across-population
+
+```{r}
+df_exp_HO <- reduce(list(df_allh, wheat_train,wheat_h2), full_join)
+#save(df_exp_HO, file = "~/Explanatory_data_HO_92526.RData")
+
+load("~/Explanatory_data_HO_92526.RData")
+
+df_exp_HO <- df_exp_HO %>% rename(Trn_pop = Training)
+lmm_test_HO <- lm(acc~h2*Trn_pop, data = df_exp_HO)
+Anova(lmm_test_HO, test.statistic = "F", type=3) #Only h2 (F1,68=45.550, p= <0.001) and training (F1,68=4.548, p= 0.037) are signif while the interaction is not
+lmm_test_HO2 <- lm(acc~h2*Trn_pop*method, data = df_exp_HO)
+Anova(lmm_test_HO2, test.statistic ="F", type=3) #Only h2 (F1,60=10.536, p= <0.0019)
+
+mod_fit_HO <- flextable(anova(lmm_test_HO,lmm_test_HO2)%>% format(.,format = "e", digit=5)) # F8,60 = 0.279, p=0.971
+
+emmip(lmm_test_HO2, Trn_pop~h2|method,at=list(h2=c(0.1, 0.23, 0.25, 0.68, 0.71, 0.81),Trn_pop = c(2492,6887,9524)))
+
+df_em_HO <- flextable(summary(emmeans::emmeans(lmm_test_HO2, ~h2|method|Trn_pop,at=list(h2=c(0.1, 0.23, 0.25, 0.68, 0.71, 0.81),Trn_pop = c(2492,6887,9524))), infer=T) %>% as.data.frame()%>% format(.,format = "e", digit=4))
+
+save_as_docx("Anova_full" = flextable(Anova(lmm_test_HO2, test.statistic ="F", type=3)  %>% dplyr::mutate(Var=c("Intercept","h2", "Trn_pop","method", "h2:Trn_pop", "h2:method", "Trn_pop:method", "h2:Trn_pop:method", "Residuals")) %>% dplyr::relocate(Var,.before = `Sum Sq`)%>% format(.,format = "e", digit=2)),"Anova_red" = flextable(Anova(lmm_test_HO, test.statistic ="F", type=3) %>% dplyr::mutate(Var=c("Intercept","h2", "Trn_pop", "h2:Trn_pop", "Residuals")) %>% dplyr::relocate(Var,.before = `Sum Sq`)%>% format(.,format = "e", digit=3)), "Model_fit" = footnote(mod_fit_HO, i = 1,j = 1,value = as_paragraph("F8,60 = 0.279, p=0.971"), ref_symbols = "a", part = "header"), "Estimates" = df_em_HO, path="~/Wheat_LMM_Emmeans_test_HO_92826.docx")
+
+#########################
+
+lmm_HO2 <- lm(acc~h2+Trn_pop+method, data = df_exp_HO)
+pairs(emmeans(lmm_HO2, ~method))
+
+df_emms2 <- flextable(summary(emmeans(lmm_HO2, ~h2|Trn_pop|method,at=list(h2=c(0.1, 0.23, 0.25, 0.68, 0.71, 0.81),Trn_pop = c(2492,6887,9524))),infer=T)%>% as.data.frame()%>% format(.,format = "e", digit=5))
+
+save_as_docx("Anova" = flextable(Anova(lmm_HO2, test.statistic ="F", type=3) %>% dplyr::mutate(Var=c("Intercept","h2", "Trn_pop", "method", "Residuals")) %>% dplyr::relocate(Var,.before = `Sum Sq`)%>% format(.,format = "e", digit=3)),"Pairwise" = flextable(pairs(emmeans(lmm_HO2, ~method))%>% as.data.frame() %>% format(.,format = "e", digit=4)), "Estimates" = footnote(df_emms2, i = 1,j = 1,value = as_paragraph("Results for combined-GBLUP is based on only the available average to avoid extrapolations"), ref_symbols = "a", part = "header"), path="~/Wheat_LMM_Emmeans_test_HO_2_92826.docx")
+
+```
