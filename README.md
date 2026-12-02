@@ -1,5 +1,5 @@
 # MTGP_Manuscript
-Script to run the analysis in the paper using the "MTSGP" R package
+Script to run the analysis in the paper using the ``MTSGP`` R package
 Below is the description of each folder
 | Folder name  |  Description |
 |---|---|
