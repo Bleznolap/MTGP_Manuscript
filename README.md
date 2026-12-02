@@ -1,4 +1,6 @@
 # MTGP_Manuscript
+## Meta-analysis and transfer learning of summary statistics for improving individual-level genomic prediction
+
 Script to run the analysis in the paper using the ``MTSGP`` R package
 Below is the description of each folder
 | Folder name  |  Description |
